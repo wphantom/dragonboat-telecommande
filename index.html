@@ -74,7 +74,7 @@
 <body>
 <main>
   <header>
-    <h1>Dragon Boat <small style="font-size:12px;color:var(--muted)">v7</small></h1>
+    <h1>Dragon Boat <small style="font-size:12px;color:var(--muted)">v8</small></h1>
     <span id="link" class="pill">déconnecté</span>
   </header>
 
@@ -113,7 +113,8 @@
     <button id="mark" class="big">MARQUEUR</button>
     <div class="chips" id="chips"></div>
     <div class="row">
-      <input id="label" maxlength="24" placeholder="Étiquette du prochain marqueur (facultatif)" autocomplete="off">
+      <input id="label" maxlength="24" placeholder="Nouvelle étiquette" autocomplete="off" enterkeyhint="done">
+      <button id="addlabel" class="small" style="flex:0 0 auto">Ajouter</button>
     </div>
 
     <details>
@@ -130,7 +131,7 @@
     </details>
     <details>
       <summary>Étiquettes rapides</summary>
-      <p class="small" style="border:0;padding:0;background:none">Une par ligne.</p>
+      <p class="small" style="border:0;padding:0;background:none">Une par ligne (modifier ou supprimer ici).</p>
       <textarea id="presets" rows="6" style="width:100%;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text)"></textarea>
     </details>
   </div>
@@ -163,7 +164,8 @@ const store = {
 
 let device = null, control = null, etat = {}, lastEtat = 0, wantConnected = false, wakeLock = null;
 let journal = store.get("journal", []);
-let presets = store.get("presets", ["Échauffement", "Départ", "200 m", "500 m", "Sprint", "Récup", "Fin"]);
+// Nouvelle clé : l'ancienne liste par défaut ("presets") est abandonnée
+let presets = store.get("marqueurs", ["Début", "Échauffement", "Fin"]);
 let chosen = "", pendingLabels = [];
 let nSeats = store.get("nseats", 10);
 const paddles = {};  // numéro -> dernière ligne PAG reçue (+ heure de réception)
@@ -324,11 +326,10 @@ setInterval(() => {  // état périmé : connexion silencieuse
 $("start").onclick = () => send("START");
 $("stop").onclick = () => { if (confirm("Arrêter l'enregistrement ?")) send("STOP"); };
 $("mark").onclick = async () => {
-  const label = utf8Cut(($("label").value.trim() || chosen), 24);
+  const label = utf8Cut(chosen, 24);
   pendingLabels.push(label);
   if (await send(label ? "MARK " + label : "MARK")) {
     try { if (navigator.vibrate) navigator.vibrate(60); } catch {}
-    $("label").value = "";
     chosen = "";
     renderChips();
   } else pendingLabels.pop();
@@ -345,10 +346,24 @@ function renderChips() {
 }
 $("presets").value = presets.join("\n");
 $("presets").onchange = () => {
-  presets = $("presets").value.split("\n").map(s => s.trim()).filter(Boolean);
-  store.set("presets", presets);
+  presets = $("presets").value.split("\n").map(s => utf8Cut(s.trim(), 24)).filter(Boolean);
+  store.set("marqueurs", presets);
   renderChips();
 };
+// Taper un nom l'ajoute à la liste (n'envoie rien) ; il devient une étiquette comme les autres
+function addPreset() {
+  const name = utf8Cut($("label").value.trim(), 24);
+  $("label").value = "";
+  $("label").blur();
+  if (!name) return;
+  if (!presets.includes(name)) presets.push(name);
+  store.set("marqueurs", presets);
+  $("presets").value = presets.join("\n");
+  renderChips();
+  toast("« " + name + " » ajouté", "good");
+}
+$("addlabel").onclick = addPreset;
+$("label").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addPreset(); } });
 renderChips();
 
 // L'étiquette doit tenir dans 24 octets UTF-8 (champ du paquet MARK)
