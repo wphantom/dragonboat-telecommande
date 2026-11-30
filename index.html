@@ -221,7 +221,8 @@ async function connect() {
   $("ui").hidden = false;
   keepAwake();
   send("STATUS");
-  send("BIP VOL " + bipCfg.vol);  // le boîtier repart à 30 % à chaque mise sous tension
+  // volume choisi au curseur : renvoyé à chaque connexion (le boîtier repart à 60 % à la mise sous tension)
+  if (bipVolUser !== null) send("BIP VOL " + bipVolUser);
 }
 
 async function onDisconnected() {
@@ -298,7 +299,8 @@ function render() {
 
 // ---------- Bips de synchronisation ----------
 // Motif : un caractère par pas égal du cycle ; D début, P préparatoire, . silence
-let bipCfg = store.get("bips", { ms: 1500, pat: "D.P", vol: 30 });
+let bipCfg = store.get("bips", { ms: 1500, pat: "D.P" });
+let bipVolUser = store.get("bipvol", null);  // null : volume par défaut du boîtier
 function renderBip(rec) {
   const b = etat.bip;
   const on = b && b !== "-" && b !== "x";
@@ -317,8 +319,8 @@ function bipHelp() {
 }
 $("bipms").value = bipCfg.ms;
 $("bippat").value = bipCfg.pat;
-$("bipvol").value = bipCfg.vol;
-$("bipvoltxt").textContent = bipCfg.vol + " %";
+$("bipvol").value = bipVolUser ?? 60;
+$("bipvoltxt").textContent = (bipVolUser ?? 60) + " %";
 $("bipms").oninput = $("bippat").oninput = () => { $("bipinfo").textContent = bipHelp(); };
 $("bipinfo").textContent = bipHelp();
 $("bipgo").onclick = () => {
@@ -330,7 +332,7 @@ $("bipoff").onclick = () => send("BIP OFF");
 $("biptd").onclick = () => send("BIP TEST D");
 $("biptp").onclick = () => send("BIP TEST P");
 $("bipvol").oninput = () => { $("bipvoltxt").textContent = $("bipvol").value + " %"; };
-$("bipvol").onchange = () => { bipCfg.vol = +$("bipvol").value; store.set("bips", bipCfg); send("BIP VOL " + bipCfg.vol); };
+$("bipvol").onchange = () => { bipVolUser = +$("bipvol").value; store.set("bipvol", bipVolUser); send("BIP VOL " + bipVolUser); };
 
 // ---------- Grille des pagaies ----------
 // Rouge : perdue, carte SD absente ou en erreur, n'enregistre pas alors que le bateau enregistre.
