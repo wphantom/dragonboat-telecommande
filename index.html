@@ -69,12 +69,17 @@
   td:first-child { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .small { font-size: 14px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); }
   #nobt { display: none; }
+  .bipform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .bipform label { font-size: 13px; color: var(--muted); }
+  .bipform input { margin-top: 2px; font-variant-numeric: tabular-nums; }
+  #bipgo { background: var(--go); color: #fff; } #bipoff { background: var(--stop); color: #fff; }
+  input[type=range] { padding: 0; border: 0; background: none; }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Dragon Boat <small style="font-size:12px;color:var(--muted)">v8</small></h1>
+    <h1>Dragon Boat <small style="font-size:12px;color:var(--muted)">v9</small></h1>
     <span id="link" class="pill">déconnecté</span>
   </header>
 
@@ -115,6 +120,23 @@
     <div class="row">
       <input id="label" maxlength="24" placeholder="Nouvelle étiquette" autocomplete="off" enterkeyhint="done">
       <button id="addlabel" class="small" style="flex:0 0 auto">Ajouter</button>
+    </div>
+
+    <div class="card">
+      <div class="rec"><b>Bips de synchro</b><span id="bipstate" class="pill">–</span></div>
+      <div class="bipform">
+        <label>Cycle (ms)<input id="bipms" type="number" min="100" max="60000" step="10" inputmode="numeric"></label>
+        <label>Motif<input id="bippat" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      </div>
+      <div id="bipinfo" style="font-size:13px;color:var(--muted);margin-top:6px"></div>
+      <div class="row">
+        <button id="bipgo" class="small">Lancer</button>
+        <button id="bipoff" class="small">Arrêter</button>
+        <button id="biptd" class="small">Test D</button>
+        <button id="biptp" class="small">Test P</button>
+      </div>
+      <label style="font-size:13px;color:var(--muted)">Volume <span id="bipvoltxt"></span>
+        <input id="bipvol" type="range" min="0" max="100" step="5"></label>
     </div>
 
     <details>
@@ -199,6 +221,7 @@ async function connect() {
   $("ui").hidden = false;
   keepAwake();
   send("STATUS");
+  send("BIP VOL " + bipCfg.vol);  // le boîtier repart à 30 % à chaque mise sous tension
 }
 
 async function onDisconnected() {
@@ -243,6 +266,11 @@ function onText(line) {
     addLog("Marqueur " + n, pendingLabels.shift() || "");
     toast("Marqueur " + n, "good");
   }
+  else if (line.startsWith("OK BIP")) {
+    const what = line.slice(7);
+    if (!what.startsWith("VOL") && !what.startsWith("TEST")) addLog("Bips", what === "OFF" ? "arrêt" : what);
+    toast("Bips : " + what, "good");
+  }
   else if (line.startsWith("ERR MARK")) { pendingLabels.shift(); toast(line.slice(4), "bad"); }
   else if (line.startsWith("ERR")) toast(line.slice(4), "bad");
 }
@@ -265,7 +293,44 @@ function render() {
   $("start").disabled = rec;
   $("stop").disabled = !rec;
   $("mark").disabled = !rec;
+  renderBip(rec);
 }
+
+// ---------- Bips de synchronisation ----------
+// Motif : un caractère par pas égal du cycle ; D début, P préparatoire, . silence
+let bipCfg = store.get("bips", { ms: 1500, pat: "D.P", vol: 30 });
+function renderBip(rec) {
+  const b = etat.bip;
+  const on = b && b !== "-" && b !== "x";
+  $("bipstate").textContent = b === "x" ? "sortie absente" : on ? `${b.replace("/", " ms · ")} · ${etat.bipn || 0}` : "arrêtés";
+  $("bipstate").className = "pill " + (b === "x" ? "bad" : on ? (rec ? "on" : "") : "");
+  $("bipoff").disabled = !on;
+  if (etat.bipv !== undefined && document.activeElement !== $("bipvol")) { $("bipvol").value = etat.bipv; $("bipvoltxt").textContent = etat.bipv + " %"; }
+  $("bipinfo").textContent = bipHelp() + (on && !rec ? " — bips joués mais pas enregistrés (pas de START)" : "");
+}
+function bipHelp() {
+  const ms = +$("bipms").value, pat = $("bippat").value.toUpperCase();
+  if (!/^[DP.]{1,16}$/.test(pat) || !/[DP]/.test(pat)) return "Motif : D (début), P (préparatoire), . (silence), 16 max";
+  const step = ms / pat.length;
+  const pos = [...pat].map((c, i) => c === "." ? null : `${c} ${Math.round(i * step)}`).filter(Boolean).join(", ");
+  return `Pas ${Math.round(step)} ms${step < 100 ? " (trop court, min 100)" : ""} · ${pos} ms · ${(60000 / ms).toFixed(1)} cycles/min`;
+}
+$("bipms").value = bipCfg.ms;
+$("bippat").value = bipCfg.pat;
+$("bipvol").value = bipCfg.vol;
+$("bipvoltxt").textContent = bipCfg.vol + " %";
+$("bipms").oninput = $("bippat").oninput = () => { $("bipinfo").textContent = bipHelp(); };
+$("bipinfo").textContent = bipHelp();
+$("bipgo").onclick = () => {
+  bipCfg = { ...bipCfg, ms: Math.round(+$("bipms").value), pat: $("bippat").value.toUpperCase().trim() };
+  store.set("bips", bipCfg);
+  send(`BIP ${bipCfg.ms} ${bipCfg.pat}`);
+};
+$("bipoff").onclick = () => send("BIP OFF");
+$("biptd").onclick = () => send("BIP TEST D");
+$("biptp").onclick = () => send("BIP TEST P");
+$("bipvol").oninput = () => { $("bipvoltxt").textContent = $("bipvol").value + " %"; };
+$("bipvol").onchange = () => { bipCfg.vol = +$("bipvol").value; store.set("bips", bipCfg); send("BIP VOL " + bipCfg.vol); };
 
 // ---------- Grille des pagaies ----------
 // Rouge : perdue, carte SD absente ou en erreur, n'enregistre pas alors que le bateau enregistre.
